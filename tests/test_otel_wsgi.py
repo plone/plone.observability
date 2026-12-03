@@ -100,5 +100,9 @@ def test_server_span_name_has_no_path(span_exporter):
     assert _server_span_name(span_exporter, "GET", path) == "GET"
 
 
-def test_server_span_name_of_unknown_method(span_exporter):
-    assert _server_span_name(span_exporter, "FOO", "/Plone") == "HTTP"
+def test_server_span_name_of_unknown_method(span_exporter, monkeypatch):
+    # With this variable set, every method keeps its own name.
+    monkeypatch.delenv(
+        "OTEL_PYTHON_INSTRUMENTATION_HTTP_CAPTURE_ALL_METHODS", raising=False
+    )
+    assert _server_span_name(span_exporter, "PROPFIND", "/Plone") == "HTTP"
