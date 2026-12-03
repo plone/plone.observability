@@ -95,7 +95,33 @@ with start_span("myapp.expensive_step", {"items": n}):
 `start_span(name, attributes=None)` is a context manager.
 It opens a child of the currently active span and yields the span object, or `None` when the `opentelemetry` extra is not installed.
 
+(tracing-log-formatter)=
+
+## Log formatter
+
+`plone.observability.logformat.TraceContextFormatter` is a `logging.Formatter` that sets four attributes on each record it formats.
+A log format refers to them as `%(otelTraceID)s`, `%(otelSpanID)s`, `%(otelTraceSampled)s`, and `%(otelServiceName)s`.
+
+| Attribute | Value |
+|---|---|
+| `otelTraceID` | Trace ID of the current span, 32 hexadecimal characters, or `0` outside a span |
+| `otelSpanID` | Span ID of the current span, 16 hexadecimal characters, or `0` outside a span |
+| `otelTraceSampled` | `True` when the sampler kept the trace and it is exported, `False` otherwise and outside a span |
+| `otelServiceName` | `service.name` of the tracer provider's resource, or empty before the `opentelemetry` filter sets tracing up |
+
+The formatter reads the current span when it formats the record.
+It is dependency-optional: without the `opentelemetry` extra the IDs are `0`, `otelTraceSampled` is `False`, and `otelServiceName` is empty.
+An attribute that is already on the record is kept.
+`opentelemetry-instrumentation-logging` sets it when the record is created, and so does `extra` in a logging call.
+
+`opentelemetry-instrumentation-logging` sets the same four attributes.
+A format written for one works with the other, including the instrumentor's default format.
+
+Handlers that format a record later or in another thread, such as `QueueHandler` with `QueueListener` or `MemoryHandler`, write `0` or the IDs of another request.
+They write the right IDs when the instrumentor set them on the record.
+
 ```{seealso}
+- {doc}`/how-to/add-trace-ids-to-log-lines` sets the formatter up in `wsgi.ini`.
 - {doc}`/how-to/add-custom-spans` walks through instrumenting your own code.
 - {doc}`/explanation/tracing` explains why the built-in spans come from Zope events and how tracing relates to metrics.
 ```
