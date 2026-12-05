@@ -13,19 +13,42 @@ from plone.observability.otel import subrequest
 from plone.observability.otel import zodb
 
 
+SERVER_SPAN_KEY = "plone.observability.otel.server_span"
+
+
+def _method(environ):
+    # Without PATH_INFO, the upstream helper gives the method, or HTTP for an unknown one.
+    name = get_default_span_name({"REQUEST_METHOD": environ.get("REQUEST_METHOD", "")})
+    return name or "HTTP"
+
+
 def name_server_span(span, environ):
-    """Name the request span after the HTTP method alone.
+    """Name the request span after the HTTP method alone, until traversal.
 
     The middleware names it ``"{method} {path}"``. The OpenTelemetry HTTP
     semantic conventions want ``"{method} {http.route}"`` with a low-cardinality
     route, or the method alone when there is none. Zope has no route template,
     and a path gives one span name per URL: collectors that derive metrics from
     span names (the spanmetrics connector) then get one series per URL. The path
-    stays in an attribute of the span.
+    stays in an attribute of the span. After traversal, ``set_route`` adds a
+    route built from what Zope published.
     """
-    # Without PATH_INFO, the upstream helper gives the method, or HTTP for an unknown one.
-    name = get_default_span_name({"REQUEST_METHOD": environ.get("REQUEST_METHOD", "")})
-    span.update_name(name or "HTTP")
+    span.update_name(_method(environ))
+    # Zope copies the environ into request.environ: set_route finds the span there.
+    environ[SERVER_SPAN_KEY] = span
+
+
+def set_route(environ, route):
+    """Name the request span ``"{method} {route}"`` and set ``http.route``.
+
+    Called after traversal (otel/pubevents.py), long after the span started: a
+    sampler that reads the name at span start sees the method alone.
+    """
+    span = environ.get(SERVER_SPAN_KEY)
+    if span is None:
+        return
+    span.set_attribute("http.route", route)
+    span.update_name(f"{_method(environ)} {route}")
 
 
 def make_filter(app, global_conf, **local_conf):
