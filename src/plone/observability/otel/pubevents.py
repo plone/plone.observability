@@ -4,8 +4,11 @@ The span starts on IPubStart, is attributed on IPubAfterTraversal, and ends on
 IPubSuccess/IPubFailure. It is stashed on request.environ because start and end
 happen in different subscribers. Catalog and commit spans (started elsewhere
 during the request) nest under it because it is made the current context.
+After traversal, the root request span of the WSGI filter also gets its route:
+the published view (see published_route).
 """
 
+from Acquisition import aq_base
 from opentelemetry import context as otel_context
 from opentelemetry import trace
 from opentelemetry.trace import set_span_in_context
@@ -14,12 +17,15 @@ from opentelemetry.trace import StatusCode
 from plone.observability.auth import get_auth_info
 from plone.observability.otel import dbcounts
 from plone.observability.otel import exclusions
+from plone.observability.otel import wsgi
 from plone.observability.otel.provider import is_enabled
 from plone.observability.otel.provider import TRACER_NAME
 from plone.observability.utils import boolean_value
 
 import logging
 import os
+import re
+import types
 
 
 logger = logging.getLogger(__name__)
@@ -62,6 +68,31 @@ def on_after_traversal(event):
     published = event.request.get("PUBLISHED", None)
     if published is not None:
         span.set_attribute("plone.published", type(published).__name__)
+        wsgi.set_route(event.request.environ, published_route(published))
+
+
+# plone:service registers a service as the view "{METHOD}_{type}_{subtype}_{name}".
+_SERVICE_VIEW = re.compile(r"[A-Z]+_[^_]+_[^_]+_(.*)")
+
+
+def published_route(published):
+    """A low-cardinality route for what traversal published.
+
+    The view name that browser:page and plone:service put on the class they
+    generate, else the class name. Both are bounded by code and ZCML. Never the
+    instance's __name__: an image scale names itself after a UID.
+    """
+    if isinstance(published, types.MethodType):
+        # index_html of an image scale, GET of a resource: route by the object.
+        published = published.__self__
+    cls = type(aq_base(published))
+    name = vars(cls).get("__name__")
+    if not isinstance(name, str) or not name:  # absent, or a __slots__ descriptor
+        return cls.__name__
+    service = _SERVICE_VIEW.fullmatch(name)
+    if service is None:
+        return f"@@{name}"
+    return service.group(1) or cls.__name__  # the content GET service has no name
 
 
 def _finish(request, error=None):

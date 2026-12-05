@@ -16,7 +16,7 @@ The environment variables are listed in {doc}`/reference/configuration`.
 
 | Span | Emitted | Key attributes |
 |---|---|---|
-| `<method>`, for example `GET`, or `HTTP` (root request span) | per request, from the WSGI filter | standard HTTP attributes, including the request path |
+| `<method> <route>`, for example `GET @@search`, or `<method>` alone (root request span) | per request, from the WSGI filter | standard HTTP attributes, including the request path, and `http.route` after traversal |
 | `ZPublisher.publish` | once per request | `url.path`, `plone.published` (class name of the published object), `enduser.authenticated`, and `enduser.id` when enabled |
 | `catalog.searchResults` | per catalog query | `plone.catalog.result_count` |
 | `catalog.unrestrictedSearchResults` | per catalog query | `plone.catalog.result_count` |
@@ -29,14 +29,7 @@ The environment variables are listed in {doc}`/reference/configuration`.
 | `portletcolumn <name>` | per portlet column render | `plone.portletmanager.name` |
 | `portlet <name>` | per portlet, child of `portletcolumn` | — |
 
-The root request span is named after the HTTP method alone, as the OpenTelemetry HTTP semantic conventions ask when there is no low-cardinality route.
-A path in the name would give collectors that derive metrics from span names, such as the spanmetrics connector, one series per URL.
-Methods outside the standard HTTP list give the name `HTTP`.
-Zope's WebDAV methods, such as `PROPFIND`, `MKCOL` and `LOCK`, end up there.
-With `OTEL_PYTHON_INSTRUMENTATION_HTTP_CAPTURE_ALL_METHODS` set, every method keeps its own name.
-By default the path is in `http.target`, the request URI with its query string.
-With `OTEL_SEMCONV_STABILITY_OPT_IN=http`, the span carries `url.path` and `url.query` instead.
-These attributes are set only when the WSGI server provides `REQUEST_URI` or `RAW_URI`, as waitress does.
+The name of the root request span is described in {ref}`tracing-root-span-name`.
 `<segment>` is the last path segment of the subrequest URL.
 The `catalog.*` spans cover both standard Plone and plone-pgcatalog.
 The `transformchain` spans are emitted only when `plone.transformchain` is installed.
@@ -48,6 +41,37 @@ Tracing requires the `opentelemetry` WSGI filter.
 The filter sets up the exporter, opens the root request span, and installs the catalog, commit, subrequest, and render instrumentation.
 Without it, no spans are exported.
 See {doc}`/how-to/enable-opentelemetry-tracing`.
+
+(tracing-root-span-name)=
+
+## Root request span name
+
+The root request span is named `<method> <route>`, as the OpenTelemetry HTTP semantic conventions ask for server spans.
+Zope has no route template.
+After traversal, the route is built from what Zope published and also set in `http.route`.
+
+| Published object | Route | Example span names |
+|---|---|---|
+| browser view, registered with `browser:page` | `@@` and the view name | `GET @@search`, `GET @@document_view` for the default view of a page |
+| REST API service, registered with `plone:service` | the service name, or the class name for the unnamed content service | `GET @search`, `GET ContentGet` |
+| any other object | its class name | `GET ImageScale` for `@@images`, `GET DefaultAddView` for `++add++Document` |
+
+When Zope publishes a method, such as `index_html` of an image scale, the route comes from the object that holds the method.
+View names come from ZCML registrations, and class names come from code.
+The route therefore never holds content ids, paths, UIDs, or `++webresource++` hashes.
+A path in the name would give collectors that derive metrics from span names, such as the spanmetrics connector, one series per URL.
+
+Requests that end before traversal completes keep the method alone, for example a 404 or a refused login.
+The route is added after the span started.
+A sampler that reads the name at span start sees the method alone.
+The spanmetrics connector and the `tail_sampling` processor see the final name.
+
+Methods outside the standard HTTP list are named `HTTP`, for example `HTTP Folder`.
+Zope's WebDAV methods, such as `PROPFIND`, `MKCOL` and `LOCK`, end up there.
+With `OTEL_PYTHON_INSTRUMENTATION_HTTP_CAPTURE_ALL_METHODS` set, every method keeps its own name.
+By default the path is in `http.target`, the request URI with its query string.
+With `OTEL_SEMCONV_STABILITY_OPT_IN=http`, the span carries `url.path` and `url.query` instead.
+These attributes are set only when the WSGI server provides `REQUEST_URI` or `RAW_URI`, as waitress does.
 
 (tracing-per-span-zodb-attributes)=
 
