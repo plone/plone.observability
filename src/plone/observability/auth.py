@@ -1,9 +1,10 @@
-"""Authentication detection for request metrics and tracing (no OTel import)."""
+"""Authentication detection for tracing (no OTel import).
+
+The request metrics do not use it: the WSGI filter reads REMOTE_USER, which
+Zope's publish_module sets with the same test.
+"""
 
 from AccessControl.SecurityManagement import getSecurityManager
-
-
-ENVIRON_KEY = "plone.observability.authenticated"
 
 
 def get_auth_info():
@@ -16,13 +17,3 @@ def get_auth_info():
     if user is None or user.getUserName() == "Anonymous User":
         return False, None
     return True, user.getId()
-
-
-def capture_auth(event):
-    """Pubevent subscriber: stash the auth boolean on the request environ.
-
-    Runs while the security context is live (IPubSuccess/IPubFailure) so the
-    WSGI middleware can read it after publication teardown.
-    """
-    authenticated, _ = get_auth_info()
-    event.request.environ[ENVIRON_KEY] = authenticated

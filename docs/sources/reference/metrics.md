@@ -74,6 +74,13 @@ Pass `?format=json` or send an `Accept: application/json` header to get JSON.
 
 All `plone_request*` metrics carry an `auth="authenticated"` or `auth="anonymous"` label.
 This label splits traffic by authentication state.
+A request is `authenticated` when Zope validated a user other than `Anonymous User` for it.
+The Zope publisher then sets `REMOTE_USER` in the WSGI environment.
+The `observability` filter reads it from there.
+Zope validates the user after traversal, against the roles of the published object.
+A logged-in user who gets a 404 response counts as `anonymous`.
+A logged-in user who is denied access to the published object counts as `anonymous` too.
+A WSGI server or middleware in front of the filter that sets `REMOTE_USER` itself makes its requests count as `authenticated`.
 User identity is never a metric label.
 It appears only as a span attribute.
 See {doc}`/reference/configuration` for the `PLONE_OBSERVABILITY_OTEL_USER_ID` setting and {doc}`/explanation/metrics-design` for the reasoning.
