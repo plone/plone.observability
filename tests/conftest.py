@@ -2,7 +2,6 @@ from plone.app.testing import FunctionalTesting
 from plone.app.testing import IntegrationTesting
 from plone.app.testing import PLONE_FIXTURE
 from plone.app.testing import PloneSandboxLayer
-from pytest_plone import fixtures_factory
 
 import plone.observability
 import pytest
@@ -25,10 +24,6 @@ PLONE_OBSERVABILITY_INTEGRATION_TESTING = IntegrationTesting(
 PLONE_OBSERVABILITY_FUNCTIONAL_TESTING = FunctionalTesting(
     bases=(PLONE_OBSERVABILITY_FIXTURE,),
     name="PloneObservabilityLayer:FunctionalTesting",
-)
-
-globals().update(
-    fixtures_factory(((PLONE_OBSERVABILITY_FUNCTIONAL_TESTING, "functional"),))
 )
 
 
