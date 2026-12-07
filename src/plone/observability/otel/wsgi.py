@@ -1,6 +1,7 @@
 """WSGI middleware + serving-only OTel activation via a PasteDeploy filter."""
 
 from opentelemetry import trace
+from opentelemetry.instrumentation.wsgi import get_default_span_name
 from opentelemetry.instrumentation.wsgi import OpenTelemetryMiddleware
 from plone.observability import rss
 from plone.observability.otel import catalog
@@ -10,6 +11,21 @@ from plone.observability.otel import provider
 from plone.observability.otel import rendering
 from plone.observability.otel import subrequest
 from plone.observability.otel import zodb
+
+
+def name_server_span(span, environ):
+    """Name the request span after the HTTP method alone.
+
+    The middleware names it ``"{method} {path}"``. The OpenTelemetry HTTP
+    semantic conventions want ``"{method} {http.route}"`` with a low-cardinality
+    route, or the method alone when there is none. Zope has no route template,
+    and a path gives one span name per URL: collectors that derive metrics from
+    span names (the spanmetrics connector) then get one series per URL. The path
+    stays in an attribute of the span.
+    """
+    # Without PATH_INFO, the upstream helper gives the method, or HTTP for an unknown one.
+    name = get_default_span_name({"REQUEST_METHOD": environ.get("REQUEST_METHOD", "")})
+    span.update_name(name or "HTTP")
 
 
 def make_filter(app, global_conf, **local_conf):
@@ -37,7 +53,7 @@ def make_filter(app, global_conf, **local_conf):
         finally:
             rss.annotate(trace.get_current_span(), start, rss.read())
 
-    traced_app = OpenTelemetryMiddleware(rss_app)
+    traced_app = OpenTelemetryMiddleware(rss_app, request_hook=name_server_span)
 
     def filtered(environ, start_response):
         if exclusions.is_excluded(environ.get("PATH_INFO", "")):
