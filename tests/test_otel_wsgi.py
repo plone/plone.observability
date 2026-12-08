@@ -106,3 +106,34 @@ def test_server_span_name_of_unknown_method(span_exporter, monkeypatch):
         "OTEL_PYTHON_INSTRUMENTATION_HTTP_CAPTURE_ALL_METHODS", raising=False
     )
     assert _server_span_name(span_exporter, "PROPFIND", "/Plone") == "HTTP"
+
+
+def test_name_server_span_keeps_the_span_for_the_route(span_exporter):
+    from opentelemetry import trace
+    from plone.observability.otel.serverspan import set_route
+    from plone.observability.otel.wsgi import name_server_span
+
+    span = trace.get_tracer("test").start_span("GET /Plone/@@search")
+    environ = {"REQUEST_METHOD": "GET"}
+    name_server_span(span, environ)
+    set_route(environ, "@@search")
+    span.end()
+    (finished,) = span_exporter.get_finished_spans()
+    assert finished.name == "GET @@search"
+
+
+def test_route_of_unknown_method(span_exporter, monkeypatch):
+    from opentelemetry import trace
+    from plone.observability.otel.serverspan import set_route
+    from plone.observability.otel.wsgi import name_server_span
+
+    monkeypatch.delenv(
+        "OTEL_PYTHON_INSTRUMENTATION_HTTP_CAPTURE_ALL_METHODS", raising=False
+    )
+    span = trace.get_tracer("test").start_span("PROPFIND /Plone")
+    environ = {"REQUEST_METHOD": "PROPFIND"}
+    name_server_span(span, environ)
+    set_route(environ, "Folder")
+    span.end()
+    (finished,) = span_exporter.get_finished_spans()
+    assert finished.name == "HTTP Folder"
