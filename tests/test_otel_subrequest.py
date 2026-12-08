@@ -26,14 +26,26 @@ def test_span_name_derivation():
     from plone.observability.otel.subrequest import _span_name
 
     assert _span_name("/a/b/@@tile?x=1") == "subrequest @@tile"
-    assert _span_name("/a/b/") == "subrequest b"
+    # Mosaic tile: the tile id after the view stays out of the name (#114)
+    assert (
+        _span_name(
+            "http://localhost:8080/Plone/page"
+            "/@@plone.app.standardtiles.existingcontent/991eb83f768745db94abd9d7ba987910"
+        )
+        == "subrequest @@plone.app.standardtiles.existingcontent"
+    )
+    assert _span_name("/p/@@images/image/preview") == "subrequest @@images"
+    assert _span_name("/p/@@outer/@@inner/id") == "subrequest @@inner"
+    # No view: a content path, e.g. a Diazo include, never names the span
+    assert _span_name("/plone/news/some-article") == "subrequest"
+    assert _span_name("/a/b/") == "subrequest"
     assert _span_name("/") == "subrequest"
     assert _span_name("") == "subrequest"
 
 
 def test_emits_span_with_attributes(span_exporter, monkeypatch):
     monkeypatch.setenv("PLONE_OBSERVABILITY_OTEL_ENABLED", "1")
-    url = "/aaf/en/page/@@plone.app.standardtiles.html?x=1"
+    url = "/aaf/en/page/@@plone.app.standardtiles.html/991eb83f768745db94abd9d7ba987910?x=1"
     resp = _call(url=url, response=_Resp(200))
 
     assert resp.status == 200

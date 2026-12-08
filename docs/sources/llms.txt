@@ -82,7 +82,7 @@ OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf.
 
 Spans: root WSGI span, ZPublisher.publish, catalog.searchResults /
 unrestrictedSearchResults, transaction.commit, transformchain + transform.<name>,
-subrequest <segment>, viewletmanager / viewlet / portletcolumn / portlet render spans.
+subrequest <view>, viewletmanager / viewlet / portletcolumn / portlet render spans.
 Publish, transformchain and commit spans come from Zope events and hooks; catalog, render,
 subrequest and ZODB load timing use reversible wrappers, installed only when tracing is
 enabled. Per-span ZODB load counts (plone.zodb.*) on publish, subrequest and render spans;

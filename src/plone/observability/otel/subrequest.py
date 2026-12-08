@@ -28,9 +28,9 @@ _registered = False
 
 
 def _span_name(url):
-    path = urlsplit(url or "").path.rstrip("/")
-    segment = path.rsplit("/", 1)[-1] if path else ""
-    return f"subrequest {segment}" if segment else "subrequest"
+    """`subrequest @@<view>`: the last view in the URL path, never a tile or content id."""
+    views = [s for s in urlsplit(url or "").path.split("/") if s.startswith("@@")]
+    return f"subrequest {views[-1]}" if views else "subrequest"
 
 
 def _parent_context(request):
