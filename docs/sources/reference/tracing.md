@@ -54,11 +54,12 @@ After traversal, the route is built from what Zope published and also set in `ht
 |---|---|---|
 | browser view, registered with `browser:page` | `@@` and the view name | `GET @@search`, `GET @@document_view` for the default view of a page |
 | REST API service, registered with `plone:service` | the service name, or the class name for the unnamed content service | `GET @search`, `GET ContentGet` |
+| resource, registered with `browser:resource` or `browser:resourceDirectory` | the class name that Five generates, without its number | `GET FileResource` for `++resource++plone-logo.svg` |
 | any other object | its class name | `GET ImageScale` for `@@images`, `GET DefaultAddView` for `++add++Document` |
 
 When Zope publishes a method, such as `index_html` of an image scale, the route comes from the object that holds the method.
 View names come from ZCML registrations, and class names come from code.
-The route therefore never holds content ids, paths, UIDs, or `++webresource++` hashes.
+The route never holds content ids, paths, UIDs, or `++webresource++` hashes.
 A path in the name would give collectors that derive metrics from span names, such as the spanmetrics connector, one series per URL.
 
 Requests that end before traversal completes keep the method alone, for example a 404 or a refused login.

@@ -7,10 +7,14 @@
   <include package=".health" />
   <include package=".metrics" />
 
-  <include
-      package=".otel"
-      zcml:condition="installed opentelemetry.sdk"
-      />
+  <!-- The span subscribers also need opentelemetry-util-http (otel/exclusions.py),
+       which opentelemetry-sdk does not install. -->
+  <configure zcml:condition="installed opentelemetry.sdk">
+    <include
+        package=".otel"
+        zcml:condition="installed opentelemetry.util.http"
+        />
+  </configure>
 
   <subscriber
       for="ZPublisher.interfaces.IPubSuccess"

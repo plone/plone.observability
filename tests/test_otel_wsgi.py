@@ -108,48 +108,32 @@ def test_server_span_name_of_unknown_method(span_exporter, monkeypatch):
     assert _server_span_name(span_exporter, "PROPFIND", "/Plone") == "HTTP"
 
 
-def test_name_server_span_keeps_the_span_for_the_route():
+def test_name_server_span_keeps_the_span_for_the_route(span_exporter):
+    from opentelemetry import trace
+    from plone.observability.otel.serverspan import set_route
     from plone.observability.otel.wsgi import name_server_span
-    from plone.observability.otel.wsgi import SERVER_SPAN_KEY
 
-    class Span:
-        def update_name(self, name):
-            self.name = name
-
-    span = Span()
+    span = trace.get_tracer("test").start_span("GET /Plone/@@search")
     environ = {"REQUEST_METHOD": "GET"}
     name_server_span(span, environ)
-    assert span.name == "GET"
-    assert environ[SERVER_SPAN_KEY] is span
-
-
-def _routed_span(span_exporter, method, route):
-    from opentelemetry import trace
-    from plone.observability.otel.wsgi import SERVER_SPAN_KEY
-    from plone.observability.otel.wsgi import set_route
-
-    span = trace.get_tracer("test").start_span("GET")
-    set_route({"REQUEST_METHOD": method, SERVER_SPAN_KEY: span}, route)
+    set_route(environ, "@@search")
     span.end()
     (finished,) = span_exporter.get_finished_spans()
-    return finished
+    assert finished.name == "GET @@search"
 
 
-def test_set_route_names_the_span_and_sets_http_route(span_exporter):
-    span = _routed_span(span_exporter, "GET", "@@search")
-    assert span.name == "GET @@search"
-    assert span.attributes["http.route"] == "@@search"
+def test_route_of_unknown_method(span_exporter, monkeypatch):
+    from opentelemetry import trace
+    from plone.observability.otel.serverspan import set_route
+    from plone.observability.otel.wsgi import name_server_span
 
-
-def test_set_route_of_unknown_method(span_exporter, monkeypatch):
     monkeypatch.delenv(
         "OTEL_PYTHON_INSTRUMENTATION_HTTP_CAPTURE_ALL_METHODS", raising=False
     )
-    assert _routed_span(span_exporter, "PROPFIND", "@@x").name == "HTTP @@x"
-
-
-def test_set_route_without_server_span_does_nothing():
-    from plone.observability.otel.wsgi import set_route
-
-    # No WSGI filter in the pipeline: no span in the environ.
-    set_route({"REQUEST_METHOD": "GET"}, "@@search")
+    span = trace.get_tracer("test").start_span("PROPFIND /Plone")
+    environ = {"REQUEST_METHOD": "PROPFIND"}
+    name_server_span(span, environ)
+    set_route(environ, "Folder")
+    span.end()
+    (finished,) = span_exporter.get_finished_spans()
+    assert finished.name == "HTTP Folder"

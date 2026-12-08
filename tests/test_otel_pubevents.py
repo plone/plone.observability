@@ -1,7 +1,11 @@
+from conftest import PLONE_OBSERVABILITY_FUNCTIONAL_TESTING
 from ZPublisher.pubevents import PubAfterTraversal
 from ZPublisher.pubevents import PubFailure
 from ZPublisher.pubevents import PubStart
 from ZPublisher.pubevents import PubSuccess
+
+import pytest
+import unittest
 
 
 class FakeRequest:
@@ -190,8 +194,21 @@ def test_route_of_a_location_without_registered_name():
     from zope.location import Location
 
     # Location defines __name__ = None on its class.
-    resource = type("FileResource9", (Location,), {})()
-    assert published_route(resource) == "FileResource9"
+    published = type("Scale2", (Location,), {})()
+    assert published_route(published) == "Scale2"
+
+
+def test_route_of_a_five_resource_has_no_number():
+    from plone.observability.otel.pubevents import published_route
+    from zope.location import Location
+
+    # Five numbers the classes it generates for resources in ZCML load order.
+    resource = type(
+        "FileResource9",
+        (Location,),
+        {"__module__": "Products.Five.browser.metaconfigure"},
+    )()
+    assert published_route(resource) == "FileResource"
 
 
 def test_route_of_an_acquisition_wrapped_object():
@@ -254,3 +271,47 @@ def test_after_traversal_without_wsgi_filter(span_exporter, monkeypatch):
     (publish,) = span_exporter.get_finished_spans()
     assert publish.attributes["url.path"] == "/Plone/@@search"
     assert publish.attributes["plone.published"] == "SearchView"
+
+
+class TestRootSpanThroughThePublisher(unittest.TestCase):
+    """The root span name of requests that go through the real Zope publisher.
+
+    The route depends on how Five names the classes it generates: a change there
+    shows here rather than on dashboards.
+    """
+
+    layer = PLONE_OBSERVABILITY_FUNCTIONAL_TESTING
+
+    @pytest.fixture(autouse=True)
+    def _tracing(self, span_exporter, monkeypatch):
+        monkeypatch.setenv("PLONE_OBSERVABILITY_OTEL_ENABLED", "1")
+        self.span_exporter = span_exporter
+
+    def _server_span(self, path):
+        from plone.observability.otel.wsgi import make_filter
+        from plone.testing.zope import Browser
+
+        browser = Browser(self.layer["app"])
+        browser.raiseHttpErrors = False
+        # The filter wraps Zope, as in the pipeline of zope.ini.
+        browser.testapp.app = make_filter(browser.testapp.app, {})
+        browser.open(self.layer["portal"].absolute_url() + path)
+        return next(
+            s
+            for s in self.span_exporter.get_finished_spans()
+            if s.kind.name == "SERVER"
+        )
+
+    def test_browser_view(self):
+        span = self._server_span("/@@search")
+        assert span.name == "GET @@search"
+        assert span.attributes["http.route"] == "@@search"
+
+    def test_resource(self):
+        span = self._server_span("/++resource++plone-logo.svg")
+        assert span.name == "GET FileResource"
+
+    def test_not_found_keeps_the_method_alone(self):
+        span = self._server_span("/no-such-page")
+        assert span.name == "GET"
+        assert "http.route" not in span.attributes

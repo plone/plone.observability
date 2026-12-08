@@ -17,7 +17,7 @@ from opentelemetry.trace import StatusCode
 from plone.observability.auth import get_auth_info
 from plone.observability.otel import dbcounts
 from plone.observability.otel import exclusions
-from plone.observability.otel import wsgi
+from plone.observability.otel import serverspan
 from plone.observability.otel.provider import is_enabled
 from plone.observability.otel.provider import TRACER_NAME
 from plone.observability.utils import boolean_value
@@ -68,11 +68,13 @@ def on_after_traversal(event):
     published = event.request.get("PUBLISHED", None)
     if published is not None:
         span.set_attribute("plone.published", type(published).__name__)
-        wsgi.set_route(event.request.environ, published_route(published))
+        serverspan.set_route(event.request.environ, published_route(published))
 
 
 # plone:service registers a service as the view "{METHOD}_{type}_{subtype}_{name}".
 _SERVICE_VIEW = re.compile(r"[A-Z]+_[^_]+_[^_]+_(.*)")
+# Five generates the resource classes there, numbered in ZCML load order: FileResource9.
+_FIVE_GENERATED = "Products.Five.browser.metaconfigure"
 
 
 def published_route(published):
@@ -86,13 +88,17 @@ def published_route(published):
         # index_html of an image scale, GET of a resource: route by the object.
         published = published.__self__
     cls = type(aq_base(published))
+    class_name = cls.__name__
+    if cls.__module__ == _FIVE_GENERATED:
+        # An add-on that registers resources earlier would shift the number.
+        class_name = class_name.rstrip("0123456789")
     name = vars(cls).get("__name__")
     if not isinstance(name, str) or not name:  # absent, or a __slots__ descriptor
-        return cls.__name__
+        return class_name
     service = _SERVICE_VIEW.fullmatch(name)
     if service is None:
         return f"@@{name}"
-    return service.group(1) or cls.__name__  # the content GET service has no name
+    return service.group(1) or class_name  # the content GET service has no name
 
 
 def _finish(request, error=None):

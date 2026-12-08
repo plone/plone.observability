@@ -9,6 +9,10 @@ The log formatter is imported even earlier, by ``logging.config.fileConfig``.
 fileConfig then disables the loggers that exist, so the formatter imports
 OpenTelemetry only when it formats a line.
 
+The package ZCML loads the span subscribers when OpenTelemetry is installed. They
+must not need what only the WSGI filter needs, and ZCML must skip them when a module
+they need is missing.
+
 These tests run in a fresh interpreter: in the test process these modules are loaded
 long before any test runs.
 """
@@ -201,3 +205,37 @@ def test_zope_conf_reaches_modules_with_all_filters(tmp_path):
     cache_directory, instancehome = result.stdout.split()
     assert cache_directory == str(cache)
     assert instancehome == str(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("missing", "traced"),
+    [
+        # The WSGI filter needs it, the span subscribers do not.
+        ("opentelemetry.instrumentation.wsgi", True),
+        # otel/exclusions.py needs it, and opentelemetry-sdk does not install it.
+        ("opentelemetry.util.http", False),
+    ],
+)
+def test_package_zcml_without_part_of_the_opentelemetry_extra(missing, traced):
+    # An instance can get opentelemetry-sdk from another package, without the
+    # opentelemetry extra. ZCML's "installed" condition imports the package, so a
+    # None in sys.modules makes it look missing.
+    result = run(
+        f"""
+        import sys
+
+        sys.modules[{missing!r}] = None
+
+        from zope.configuration import xmlconfig
+
+        import plone.observability
+        import Products.Five
+
+        context = xmlconfig.file("meta.zcml", Products.Five)
+        # Parsing resolves the subscriber handlers: it imports their modules.
+        xmlconfig.file("configure.zcml", plone.observability, context, execute=False)
+        print("plone.observability.otel.pubevents" in sys.modules)
+        """
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == [str(traced)]
