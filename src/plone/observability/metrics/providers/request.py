@@ -180,9 +180,10 @@ class ObservabilityMiddleware:
             return result
         finally:
             duration = time.time() - start
-            authenticated = bool(
-                environ.get("plone.observability.authenticated", False)
-            )
+            # Zope's publish_module sets REMOTE_USER on this environ when it
+            # validated a user other than Anonymous User. The request object
+            # works on a copy of the environ, so it cannot hand anything over.
+            authenticated = bool(environ.get("REMOTE_USER"))
             tracker.record(duration, status_code, authenticated)
             if rss_enabled:
                 _record_rss_growth(environ, rss_start, rss.read())

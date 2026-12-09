@@ -1,9 +1,11 @@
+from conftest import PLONE_OBSERVABILITY_FUNCTIONAL_TESTING
 from plone.observability.interfaces import IMetricProvider
 from plone.observability.metrics.providers.request import RequestMetricProvider
 from plone.observability.metrics.providers.request import RequestTracker
 from zope.interface.verify import verifyObject
 
 import threading
+import unittest
 
 
 class FakeApp:
@@ -96,29 +98,50 @@ class TestRequestTracker:
         assert tracker.request_count == 1000
 
 
-class TestMiddlewareAuth:
-    def _run(self, environ):
+class TestMiddlewareAuth(unittest.TestCase):
+    """The auth label of a request that goes through the real Zope publisher.
+
+    The publisher copies the WSGI environ into the request, so a fake request
+    sharing one dict with the middleware hides what the middleware can see.
+
+    A layered TestCase: zope.pytestlayer runs it after the tests without a
+    layer, so the package ZCML of the layer stays out of their global registry.
+    """
+
+    layer = PLONE_OBSERVABILITY_FUNCTIONAL_TESTING
+
+    def _count(self, credentials=None):
         from plone.observability.metrics.providers.request import (
             ObservabilityMiddleware,
         )
         from plone.observability.metrics.providers.request import tracker
+        from plone.testing.zope import Browser
 
-        def app(environ, start_response):
-            start_response("200 OK", [])
-            return [b""]
+        browser = Browser(self.layer["app"])
+        # The filter wraps Zope, as in the pipeline of zope.ini.
+        browser.testapp.app = ObservabilityMiddleware(browser.testapp.app)
+        if credentials:
+            browser.addHeader("Authorization", "Basic {}:{}".format(*credentials))
+        auths = ("authenticated", "anonymous")
+        before = {auth: tracker.stats_for(auth)["count"] for auth in auths}
+        browser.open(self.layer["portal"].absolute_url())
+        return {auth: tracker.stats_for(auth)["count"] - before[auth] for auth in auths}
 
-        before = tracker.stats_for("authenticated")["count"]
-        ObservabilityMiddleware(app)(environ, lambda s, h, e=None: None)
-        after = tracker.stats_for("authenticated")["count"]
-        return after - before
+    def test_logged_in_request_is_authenticated(self):
+        from plone.app.testing import TEST_USER_NAME
+        from plone.app.testing import TEST_USER_PASSWORD
 
-    def test_authenticated_request_recorded_as_authenticated(self):
-        delta = self._run({"plone.observability.authenticated": True})
-        assert delta == 1
+        counted = self._count((TEST_USER_NAME, TEST_USER_PASSWORD))
+        assert counted == {"authenticated": 1, "anonymous": 0}
 
-    def test_request_without_flag_is_anonymous(self):
-        delta = self._run({})
-        assert delta == 0
+    def test_request_without_credentials_is_anonymous(self):
+        assert self._count() == {"authenticated": 0, "anonymous": 1}
+
+    def test_request_with_a_wrong_password_is_anonymous(self):
+        from plone.app.testing import TEST_USER_NAME
+
+        counted = self._count((TEST_USER_NAME, "wrong"))
+        assert counted == {"authenticated": 0, "anonymous": 1}
 
 
 class TestProviderAuthLabel:
