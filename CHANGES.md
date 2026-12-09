@@ -2,6 +2,63 @@
 
 <!-- towncrier release notes start -->
 
+## 2.0.0 (2026-12-09)
+
+### Breaking changes:
+
+- The root request span is no longer named `GET <path>`. After traversal it is
+  named `{method} {route}`, for example `GET @@search`. Requests that end before
+  traversal completes, such as a 404, keep the HTTP method alone, for example
+  `GET`. With the path in the name, every URL got its own span name, and
+  collectors that derive metrics from span names (the OpenTelemetry Collector
+  spanmetrics connector, the Tempo metrics generator) created one series per URL:
+  millions of series on a busy site. The path stays in the `http.target`
+  attribute of the span, or in `url.path` with the new HTTP semantic conventions.
+  The `ZPublisher.publish` span carries the path in `url.path` instead of
+  `http.route`, which must be low-cardinality. Update dashboards and TraceQL
+  queries that filter on the root span name or on `http.route`. Collector rules
+  that match the span name, in `filter` or `tail_sampling` processors, silently
+  stop matching and need the same update. ([#108](https://github.com/plone/plone.observability/issues/108))
+- Subrequest spans are now named after the view of the subrequest URL, for example
+  `subrequest @@plone.app.standardtiles.html`, instead of the last path segment.
+  For a Mosaic tile that segment is the tile id, so every tile got its own span
+  name, and collectors that derive metrics from span names created one series per
+  tile. A URL without an `@@` view gives the name `subrequest`. The full URL,
+  tile id included, stays in the `http.url` attribute. Update dashboards and
+  TraceQL queries that filter on subrequest span names. Collector rules that match
+  these names, in `filter` or `tail_sampling` processors, silently stop matching
+  and need the same update. ([#114](https://github.com/plone/plone.observability/issues/114))
+
+### New features:
+
+- Add `plone.observability.logformat.TraceContextFormatter`, a log formatter that
+  writes the trace context of the current request into log lines. Set it as the
+  `class` of the formatters in `wsgi.ini` and use `%(otelTraceID)s`,
+  `%(otelSpanID)s`, `%(otelTraceSampled)s` and `%(otelServiceName)s` in their
+  format. A search for a trace ID then finds the access line and the event log
+  lines of that request. These are the attributes that
+  `opentelemetry-instrumentation-logging` sets, so its default format works with
+  the formatter, and values that the instrumentor or `extra` already set on a
+  record are kept. The IDs are read when a line is formatted: the format works from
+  the first startup line on and without the `opentelemetry` extra. Outside a span
+  both IDs are `0`. ([#110](https://github.com/plone/plone.observability/issues/110))
+- The root request span carries its route in `http.route`. The spanmetrics
+  connector and the Tempo metrics generator give latency per view and per REST
+  API service. The route is the registered name of the published view
+  (`@@search`, `@@document_view`) or REST API service (`@search`), else the class
+  name of the published object (`ImageScale` for `@@images`, `FileResource` for a
+  resource). It never holds ids, paths or hashes. The route is added after
+  traversal: a sampler that reads the name at span start sees the method alone. ([#113](https://github.com/plone/plone.observability/issues/113))
+
+### Bug fixes:
+
+- Zope no longer fails at startup with an `ImportError` when `opentelemetry-sdk`
+  is installed without `opentelemetry-util-http`, for example from another package
+  without the `opentelemetry` extra. The span subscribers then stay off. With
+  `opentelemetry-util-http` but without `opentelemetry-instrumentation-wsgi`, they
+  load. ([#115](https://github.com/plone/plone.observability/issues/115))
+
+
 ## 1.3.1 (2026-11-12)
 
 ### Bug fixes:
