@@ -2,6 +2,22 @@
 
 <!-- towncrier release notes start -->
 
+## 2.0.1 (2026-12-09)
+
+### Bug fixes:
+
+- Request metrics now count logged-in requests as `auth="authenticated"`. Since
+  the label came in 1.0.0b3, every request was counted as `auth="anonymous"`. A
+  publication event subscriber set the flag in the environment of the Zope
+  request. That environment is a copy of the WSGI one. The WSGI filter never saw
+  the flag. The filter now reads `REMOTE_USER`, which the Zope publisher sets in
+  the WSGI environment for a validated user. The subscriber is gone. After the
+  upgrade, `anonymous` drops and `authenticated` rises on dashboards without a
+  change in traffic. A logged-in user who gets a 404 response or is denied access
+  still counts as anonymous: Zope validates the user against the published
+  object. ([#112](https://github.com/plone/plone.observability/issues/112))
+
+
 ## 2.0.0 (2026-12-09)
 
 ### Breaking changes:
