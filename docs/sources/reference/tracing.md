@@ -23,14 +23,16 @@ The environment variables are listed in {doc}`/reference/configuration`.
 | `transaction.commit` | per ZODB transaction completion |—|
 | `transformchain` | per response-transform phase | `plone.transformchain.transform_count` |
 | `transform.<name>` | per transform, child of `transformchain` | `plone.transform.name`, `plone.transform.handler` |
-| `subrequest <segment>` | per `plone.subrequest` render, nested under the active transform span | `http.url`, `http.method`, `http.status_code` |
+| `subrequest <view>`, or `subrequest` | per `plone.subrequest` render, nested under the active transform span | `http.url`, `http.method`, `http.status_code` |
 | `viewletmanager <name>` | per viewlet manager render | `plone.viewletmanager.name`, `plone.viewlet.count` |
 | `viewlet <name>` | per viewlet, child of `viewletmanager`, not for the head managers | — |
 | `portletcolumn <name>` | per portlet column render | `plone.portletmanager.name` |
 | `portlet <name>` | per portlet, child of `portletcolumn` | — |
 
 The name of the root request span is described in {ref}`tracing-root-span-name`.
-`<segment>` is the last path segment of the subrequest URL.
+`<view>` is the last `@@` segment of the subrequest URL, the tile type for a Mosaic tile, such as `@@plone.app.standardtiles.html`.
+A URL without one gives the name `subrequest`.
+The tile id and the rest of the URL stay in `http.url`.
 The `catalog.*` spans cover both standard Plone and plone-pgcatalog.
 The `transformchain` spans are emitted only when `plone.transformchain` is installed.
 The subrequest span is emitted only when `plone.subrequest` is installed.
