@@ -1,8 +1,11 @@
 """Tests for otel/rendering.py — viewlet/portlet render spans."""
 
+from conftest import PLONE_OBSERVABILITY_FUNCTIONAL_TESTING
 from zope.interface import alsoProvides
+from zope.interface import Interface
 
 import pytest
+import unittest
 
 
 class _Conn:
@@ -141,15 +144,91 @@ def test_optout_disables_render_spans(span_exporter, monkeypatch):
 
 
 def test_register_idempotent_and_unregister_restores():
+    from plone.app.viewletmanager.manager import BaseOrderedViewletManager
     from plone.observability.otel import rendering
     from zope.viewlet.manager import ViewletManagerBase
 
     original = ViewletManagerBase.render
+    original_ordered = BaseOrderedViewletManager.render
     rendering.register()
     rendering.register()  # idempotent
     assert ViewletManagerBase.render is not original
+    assert BaseOrderedViewletManager.render is not original_ordered
     rendering.unregister()
     assert ViewletManagerBase.render is original
+    assert BaseOrderedViewletManager.render is original_ordered
+
+
+class _IPlonePortalHeader(Interface):
+    pass
+
+
+class _BrokenViewlet(_Viewlet):
+    def render(self):
+        raise ValueError("boom")
+
+
+def _make_plone_manager(base, viewlets, request, name="plone.portalheader"):
+    """A manager built as ``browser:viewletManager class="…"`` builds it."""
+    from zope.viewlet.manager import ViewletManager
+
+    cls = ViewletManager(name, _IPlonePortalHeader, bases=(base,))
+    mgr = cls(None, request, None)
+    mgr.viewlets = viewlets
+    return mgr
+
+
+def _ordered_manager_classes():
+    from plone.app.viewletmanager.manager import BaseOrderedViewletManager
+    from plone.app.viewletmanager.manager import OrderedViewletManager
+
+    return [OrderedViewletManager, BaseOrderedViewletManager]
+
+
+@pytest.mark.parametrize(
+    "base", _ordered_manager_classes(), ids=lambda cls: cls.__name__
+)
+def test_plone_viewlet_manager_spans(span_exporter, monkeypatch, base):
+    monkeypatch.setenv("PLONE_OBSERVABILITY_OTEL_ENABLED", "1")
+    from plone.observability.otel import rendering
+
+    rendering.register()
+    mgr = _make_plone_manager(
+        base,
+        [_Viewlet("plone.logo", "<a/>"), _Viewlet("plone.searchbox", "<form/>")],
+        _Req(_Conn()),
+    )
+    out = mgr.render()
+
+    assert out == "<a/>\n<form/>"
+    finished = span_exporter.get_finished_spans()
+    manager_spans = [s for s in finished if s.name.startswith("viewletmanager ")]
+    assert [s.name for s in manager_spans] == ["viewletmanager plone.portalheader"]
+    mgr_span = manager_spans[0]
+    assert mgr_span.attributes["plone.viewlet.count"] == 2
+    spans = {s.name: s for s in finished}
+    for name in ("viewlet plone.logo", "viewlet plone.searchbox"):
+        assert spans[name].parent.span_id == mgr_span.context.span_id
+
+
+def test_broken_viewlet_gives_an_error_span(span_exporter, monkeypatch):
+    monkeypatch.setenv("PLONE_OBSERVABILITY_OTEL_ENABLED", "1")
+    from opentelemetry.trace import StatusCode
+    from plone.app.viewletmanager.manager import OrderedViewletManager
+    from plone.observability.otel import rendering
+
+    rendering.register()
+    mgr = _make_plone_manager(
+        OrderedViewletManager,
+        [_BrokenViewlet("plone.broken", ""), _Viewlet("plone.logo", "<a/>")],
+        _Req(_Conn()),
+    )
+    out = mgr.render()
+
+    assert out == "error while rendering plone.broken\n\n<a/>"
+    spans = {s.name: s for s in span_exporter.get_finished_spans()}
+    assert spans["viewlet plone.broken"].status.status_code is StatusCode.ERROR
+    assert spans["viewlet plone.logo"].status.status_code is not StatusCode.ERROR
 
 
 class _PortletRenderer:
@@ -216,3 +295,27 @@ def test_portlet_column_and_portlet_spans(span_exporter, monkeypatch):
         spans["portlet navigation"].parent.span_id
         == spans["portletcolumn plone.leftcolumn"].context.span_id
     )
+
+
+class TestViewletSpansOnAPlonePage(unittest.TestCase):
+    """The viewlet managers that Plone really registers emit their spans."""
+
+    layer = PLONE_OBSERVABILITY_FUNCTIONAL_TESTING
+
+    @pytest.fixture(autouse=True)
+    def _tracing(self, span_exporter, monkeypatch):
+        monkeypatch.setenv("PLONE_OBSERVABILITY_OTEL_ENABLED", "1")
+        self.span_exporter = span_exporter
+
+    def test_front_page(self):
+        from plone.observability.otel import rendering
+        from plone.testing.zope import Browser
+
+        rendering.register()
+        Browser(self.layer["app"]).open(self.layer["portal"].absolute_url())
+
+        spans = {s.name: s for s in self.span_exporter.get_finished_spans()}
+        header = spans["viewletmanager plone.portalheader"]
+        assert spans["viewlet plone.logo"].parent.span_id == header.context.span_id
+        # A head manager: its span, without a child span per viewlet.
+        assert "viewletmanager plone.htmlhead" in spans

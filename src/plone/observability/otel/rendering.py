@@ -1,10 +1,18 @@
 """Render-phase spans: viewlet managers, viewlets, portlet columns, portlets.
 
-Template rendering has no events, so we monkeypatch the two render methods (the
-sanctioned pattern, cf. otel/catalog.py). Both can render via a template (the
+Template rendering has no events, so we monkeypatch the render methods (the
+sanctioned pattern, cf. otel/catalog.py). They can render via a template (the
 children's render() runs inside the template) or via a direct join, so the
 traced render wraps each transient child instance's render() and then calls the
 original -- each child wrapper opens a span nested under the manager/column span.
+
+Viewlet managers have two render methods to patch. ``ViewletManagerBase.render``
+covers plain zope.viewlet managers. Every Plone manager is a
+plone.app.viewletmanager ``(Base)OrderedViewletManager``, whose render replaces
+it without calling it: ``BaseOrderedViewletManager.render`` is patched too.
+``OrderedViewletManager.render`` reaches it through
+``BaseOrderedViewletManager.render(self)`` (except in @@manage-viewlets), so it
+is not patched itself: that would give each manager two nested spans.
 """
 
 from plone.observability.otel import dbcounts
@@ -137,6 +145,11 @@ def _patch_viewlets():
     except ImportError:
         return
     _patch(ViewletManagerBase, "render", _traced_viewletmanager_render)
+    try:
+        from plone.app.viewletmanager.manager import BaseOrderedViewletManager
+    except ImportError:
+        return
+    _patch(BaseOrderedViewletManager, "render", _traced_viewletmanager_render)
 
 
 def _patch_portlets():

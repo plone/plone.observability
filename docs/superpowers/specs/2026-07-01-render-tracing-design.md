@@ -60,8 +60,9 @@ Wrap points (verified against the installed packages):
   (its body is `'\n'.join([viewlet.render() for viewlet in self.viewlets])`). The traced
   version opens `viewletmanager <name>`, and — unless the manager is a head manager — wraps
   each `viewlet.render()` in a `viewlet <name>` span, then joins. `self.request` gives the
-  connection for the ZODB delta. `plone.app.viewletmanager` overrides only `filter/sort/update`,
-  so `render` has this single definition.
+  connection for the ZODB delta. `plone.app.viewletmanager`'s `BaseOrderedViewletManager`
+  (the base of every Plone manager) overrides `render` without calling it, so its `render` is
+  patched with the same wrapper. `OrderedViewletManager.render` calls it, and is not patched.
 - **Portlet column + per-portlet:** `plone.portlets.manager.PortletManagerRenderer.render`
   (body `"\n".join([p["renderer"].render() for p in portlets])`). The traced version opens
   `portletcolumn <name>` and wraps each portlet renderer's `render()` in `portlet <name>`.
