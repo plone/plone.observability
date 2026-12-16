@@ -28,7 +28,7 @@ It also provides a metrics endpoint your monitoring stack can scrape.
 - Optional OpenTelemetry tracing that honors the standard `OTEL_*` environment variables
 - Extensible via the Zope Component Architecture: custom health checks, metric providers, and formatters
 
-**Requirements:** Plone 6.2, Python 3.10 or later.
+**Requirements:** Plone 6.2, Python 3.11 or later.
 OpenTelemetry tracing is an optional extra.
 
 (index-documentation)=
