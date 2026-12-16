@@ -44,6 +44,7 @@ def test_make_filter_excludes_metrics_path(span_exporter):
 
 def test_make_filter_activates_when_enabled(monkeypatch):
     from plone.observability.otel import catalog
+    from plone.observability.otel import gcpause
     from plone.observability.otel import provider
     from plone.observability.otel import wsgi
     from plone.observability.otel import zodb
@@ -52,11 +53,12 @@ def test_make_filter_activates_when_enabled(monkeypatch):
     calls = []
     monkeypatch.setattr(provider, "setup_tracing", lambda: calls.append("setup"))
     monkeypatch.setattr(zodb, "register", lambda: calls.append("zodb"))
+    monkeypatch.setattr(gcpause, "register", lambda: calls.append("gcpause"))
     monkeypatch.setattr(catalog, "instrument_catalog", lambda: calls.append("catalog"))
 
     app = object()
     wrapped = wsgi.make_filter(app, {})
-    assert calls == ["setup", "zodb", "catalog"]
+    assert calls == ["setup", "zodb", "gcpause", "catalog"]
     assert wrapped is not app  # wrapped by OpenTelemetryMiddleware
 
 

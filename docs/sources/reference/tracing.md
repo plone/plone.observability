@@ -21,6 +21,7 @@ The environment variables are listed in {doc}`/reference/configuration`.
 | `catalog.searchResults` | per catalog query | `plone.catalog.result_count` |
 | `catalog.unrestrictedSearchResults` | per catalog query | `plone.catalog.result_count` |
 | `transaction.commit` | per ZODB transaction completion |—|
+| `gc.pause` | per garbage collection longer than the threshold, child of the current span | `gc.generation`, `gc.collected`, `gc.uncollectable` |
 | `transformchain` | per response-transform phase | `plone.transformchain.transform_count` |
 | `transform.<name>` | per transform, child of `transformchain` | `plone.transform.name`, `plone.transform.handler` |
 | `subrequest <view>`, or `subrequest` | per `plone.subrequest` render, nested under the active transform span | `http.url`, `http.method`, `http.status_code` |
@@ -38,9 +39,13 @@ The `transformchain` spans are emitted only when `plone.transformchain` is insta
 The subrequest span is emitted only when `plone.subrequest` is installed.
 The render spans can be turned off with `PLONE_OBSERVABILITY_OTEL_RENDER=0`.
 The head viewlet managers (`IHTTPHeaders`, `IHtmlHead`, `IHtmlHeadLinks`, `IScripts`) get a span but no child span per viewlet.
+The `gc.pause` span has the start and end times of the collection.
+Its threshold is `PLONE_OBSERVABILITY_OTEL_GC_PAUSE_THRESHOLD_MS`, 100 ms by default.
+A collection stops every thread of the process, but the span goes only to the request of the thread that triggered it.
+The traces of the other requests in progress show a gap without a span.
 
 Tracing requires the `opentelemetry` WSGI filter.
-The filter sets up the exporter, opens the root request span, and installs the catalog, commit, subrequest, and render instrumentation.
+The filter sets up the exporter, opens the root request span, and installs the catalog, commit, garbage collection, subrequest, and render instrumentation.
 Without it, no spans are exported.
 See {doc}`/how-to/enable-opentelemetry-tracing`.
 

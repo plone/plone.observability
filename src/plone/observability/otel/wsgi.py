@@ -6,6 +6,7 @@ from opentelemetry.instrumentation.wsgi import OpenTelemetryMiddleware
 from plone.observability import rss
 from plone.observability.otel import catalog
 from plone.observability.otel import exclusions
+from plone.observability.otel import gcpause
 from plone.observability.otel import instrumentors
 from plone.observability.otel import provider
 from plone.observability.otel import rendering
@@ -45,6 +46,7 @@ def make_filter(app, global_conf, **local_conf):
     if provider.is_enabled():
         provider.setup_tracing()
         zodb.register()
+        gcpause.register()
         catalog.instrument_catalog()
         subrequest.register()
         rendering.register()
