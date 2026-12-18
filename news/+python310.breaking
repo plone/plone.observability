@@ -1,2 +1,0 @@
-Drop Python 3.10 support. Plone 6.2.4 pins Zope 6.4, which requires Python 3.11
-or later.
