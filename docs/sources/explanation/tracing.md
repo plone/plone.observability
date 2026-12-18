@@ -23,6 +23,7 @@ Wherever Zope announces a step, the spans come from its own events and hooks.
 The publish span follows the ZPublisher events.
 The transformchain spans follow the events of `plone.transformchain`.
 The commit span comes from a transaction synchronizer.
+The `gc.pause` span comes from a `gc.callbacks` hook, the one the garbage collector calls at the start and end of each collection.
 Event-driven spans ride on interfaces Zope already publishes.
 They keep working across Plone versions.
 

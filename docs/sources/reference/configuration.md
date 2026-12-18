@@ -114,6 +114,10 @@ The list below names them for convenience, alongside the package-specific overri
     Accepts `1` or `0`.
     Default: `1`.
 
+`PLONE_OBSERVABILITY_OTEL_GC_PAUSE_THRESHOLD_MS`
+:   Shortest garbage collection, in milliseconds, recorded as a `gc.pause` span in the request that triggered it.
+    Default: `100`.
+
 `PLONE_OBSERVABILITY_OTEL_INSTRUMENTORS`
 :   Enable the optional external-I/O instrumentors (botocore, requests, urllib3, httpx, psycopg).
     Each activates only when both the instrumentation package (`opentelemetry-io` / `opentelemetry-db` extras) and the instrumented library are installed.
