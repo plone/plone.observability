@@ -8,7 +8,7 @@ version = "2.0.1"
 description = "Kubernetes-style health probes and metrics for Plone"
 readme = "README.md"
 license = "GPL-2.0-only"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 authors = [
     { name = "Jens Klein", email = "jk@kleinundpartner.at" },
 ]
@@ -20,7 +20,6 @@ classifiers = [
     "Framework :: Zope :: 5",
     "License :: OSI Approved :: GNU General Public License v2 (GPLv2)",
     "Programming Language :: Python",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -84,7 +83,7 @@ fail_under = 90
 show_missing = true
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["A", "B", "C4", "C901", "E", "F", "I", "RUF", "SIM", "T20", "UP", "W"]
