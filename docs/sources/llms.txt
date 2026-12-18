@@ -12,7 +12,7 @@ Architecture and can be extended or replaced.
 
 - Package: plone.observability
 - License: GPL-2.0-only
-- Python: 3.10 or later
+- Python: 3.11 or later
 - Plone: 6.2
 - Repository: https://github.com/plone/plone.observability
 - Docs: https://plone.github.io/plone.observability/
