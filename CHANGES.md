@@ -2,6 +2,32 @@
 
 <!-- towncrier release notes start -->
 
+## 2.1.0 (2026-12-18)
+
+### New features:
+
+- Add a `gc.pause` span for a garbage collection longer than
+  `PLONE_OBSERVABILITY_OTEL_GC_PAUSE_THRESHOLD_MS` (100 ms by default) during a
+  traced request. A collection stops every thread of the process, and nothing is
+  traced while it runs: a long one used to show in a trace as a gap between
+  spans. The span fills the gap with the real start and end times of the
+  collection, and carries its generation and the number of objects it collected. ([#122](https://github.com/plone/plone.observability/issues/122))
+- Drop Python 3.10 support. Plone 6.2.4 pins Zope 6.4, which requires Python 3.11
+  or later.
+
+### Bug fixes:
+
+- Emit the `viewletmanager` and `viewlet` spans in Plone. The render patch only
+  wrapped `zope.viewlet`'s `ViewletManagerBase.render`, which Plone's viewlet
+  managers (`plone.app.viewletmanager`'s `OrderedViewletManager` and
+  `BaseOrderedViewletManager`) replace without calling it: a Plone page had no
+  viewlet span at all. A viewlet that raises now also gives an error span. ([#120](https://github.com/plone/plone.observability/issues/120))
+
+### Documentation:
+
+- The ecosystem dashboard moved to https://cloudbrine.org/status/. The old page redirects there, and the navigation links to cloudbrine.org.
+
+
 ## 2.0.1 (2026-12-09)
 
 ### Bug fixes:
