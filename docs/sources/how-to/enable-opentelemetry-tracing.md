@@ -88,7 +88,7 @@ Install only the instrumentor you want if that is noisy.
 
 ### SQL spans (psycopg)
 
-Use the `opentelemetry-db` extra when the ZODB sits on PostgreSQL via [zodb-pgjsonb](https://bluedynamics.github.io/zodb-pgjsonb/).
+Use the `opentelemetry-db` extra when the ZODB sits on PostgreSQL via [zodb-pgjsonb](https://zodb-pgjsonb.cloudbrine.org/).
 Use it too when anything else in the process talks to PostgreSQL through psycopg 3.
 The extra adds per-statement SQL spans under the same switch:
 
