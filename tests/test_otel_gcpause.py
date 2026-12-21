@@ -1,5 +1,6 @@
 import gc
 import pytest
+import threading
 
 
 INFO = {"generation": 1, "collected": 12, "uncollectable": 0}
@@ -8,6 +9,15 @@ INFO = {"generation": 1, "collected": 12, "uncollectable": 0}
 @pytest.fixture
 def enabled(monkeypatch):
     monkeypatch.setenv("PLONE_OBSERVABILITY_OTEL_ENABLED", "1")
+
+
+@pytest.fixture(autouse=True)
+def _no_pending_pause():
+    from plone.observability.otel import gcpause
+
+    gcpause._pending.clear()
+    yield
+    gcpause._pending.clear()
 
 
 @pytest.fixture
@@ -37,6 +47,11 @@ def _parent():
 
 
 def _gc_spans(span_exporter):
+    """Flush the noted pauses, as the WSGI filter does after a request, and
+    return the ``gc.pause`` spans."""
+    from plone.observability.otel import gcpause
+
+    gcpause.flush()
     return [s for s in span_exporter.get_finished_spans() if s.name == "gc.pause"]
 
 
@@ -52,6 +67,47 @@ def test_collection_during_request_gives_child_span(span_exporter, registered):
     assert "gc.collected" in span.attributes
     assert "gc.uncollectable" in span.attributes
     assert span.end_time >= span.start_time
+
+
+def test_hook_makes_no_span_until_flush(span_exporter, enabled):
+    with _parent():
+        _pause(250_000_000)
+
+    assert [s.name for s in span_exporter.get_finished_spans()] == ["request"]
+    assert len(_gc_spans(span_exporter)) == 1
+
+
+def test_collection_while_holding_the_tracer_lock_does_not_deadlock(
+    span_exporter, enabled
+):
+    """A collection can start inside ``get_tracer``, which holds a lock that is
+    not reentrant. A hook that asked for a tracer took it again and the thread
+    waited for itself forever."""
+    from opentelemetry import trace
+
+    tracers_lock = trace.get_tracer_provider()._tracers_lock
+
+    def request():
+        with _parent(), tracers_lock:
+            _pause(250_000_000)
+
+    thread = threading.Thread(target=request, daemon=True)
+    thread.start()
+    thread.join(timeout=5)
+    assert not thread.is_alive(), "the gc.pause hook deadlocked on the tracer lock"
+    assert len(_gc_spans(span_exporter)) == 1
+
+
+def test_flush_from_another_thread_keeps_the_parent(span_exporter, enabled):
+    with _parent() as parent:
+        _pause(250_000_000)
+
+    thread = threading.Thread(target=lambda: _gc_spans(span_exporter))
+    thread.start()
+    thread.join()
+    (span,) = _gc_spans(span_exporter)
+    assert span.parent.span_id == parent.get_span_context().span_id
+    assert span.context.trace_id == parent.get_span_context().trace_id
 
 
 def test_span_has_the_collection_times(span_exporter, enabled):

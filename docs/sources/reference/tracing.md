@@ -40,6 +40,7 @@ The subrequest span is emitted only when `plone.subrequest` is installed.
 The render spans can be turned off with `PLONE_OBSERVABILITY_OTEL_RENDER=0`.
 The head viewlet managers (`IHTTPHeaders`, `IHtmlHead`, `IHtmlHeadLinks`, `IScripts`) get a span but no child span per viewlet.
 The `gc.pause` span has the start and end times of the collection.
+The WSGI filter makes it at the end of the request.
 Its threshold is `PLONE_OBSERVABILITY_OTEL_GC_PAUSE_THRESHOLD_MS`, 100 ms by default.
 A collection stops every thread of the process, but the span goes only to the request of the thread that triggered it.
 The traces of the other requests in progress show a gap without a span.

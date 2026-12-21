@@ -67,6 +67,11 @@ def make_filter(app, global_conf, **local_conf):
     def filtered(environ, start_response):
         if exclusions.is_excluded(environ.get("PATH_INFO", "")):
             return app(environ, start_response)
-        return traced_app(environ, start_response)
+        try:
+            return traced_app(environ, start_response)
+        finally:
+            # The gc.pause hook only notes pauses; make their spans here, out of
+            # the collector.
+            gcpause.flush()
 
     return filtered

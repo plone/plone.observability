@@ -62,6 +62,40 @@ def test_make_filter_activates_when_enabled(monkeypatch):
     assert wrapped is not app  # wrapped by OpenTelemetryMiddleware
 
 
+def test_make_filter_flushes_gc_pauses_of_the_request(span_exporter, monkeypatch):
+    from plone.observability.otel.gcpause import GCPauseSpans
+    from plone.observability.otel.wsgi import make_filter
+
+    clock = iter([1_000, 1_000 + 250_000_000])
+    hook = GCPauseSpans(100_000_000, clock=lambda: next(clock))
+    info = {"generation": 2, "collected": 3, "uncollectable": 0}
+
+    def app(environ, start_response):
+        hook.callback("start", info)  # a long collection during the request
+        hook.callback("stop", info)
+        start_response("200 OK", [("Content-Type", "text/plain")])
+        return [b"ok"]
+
+    environ = {
+        "REQUEST_METHOD": "GET",
+        "PATH_INFO": "/",
+        "SERVER_NAME": "localhost",
+        "SERVER_PORT": "80",
+        "wsgi.url_scheme": "http",
+    }
+    # Built with tracing off, so it installs no real hook or wrapper for the
+    # rest of the session; the hook above checks the switch when it runs.
+    monkeypatch.setenv("PLONE_OBSERVABILITY_OTEL_ENABLED", "0")
+    wrapped = make_filter(app, {})
+    monkeypatch.setenv("PLONE_OBSERVABILITY_OTEL_ENABLED", "1")
+    b"".join(wrapped(environ, lambda status, headers, exc=None: None))
+
+    spans = span_exporter.get_finished_spans()
+    server = next(s for s in spans if s.kind.name == "SERVER")
+    (pause,) = [s for s in spans if s.name == "gc.pause"]
+    assert pause.parent.span_id == server.context.span_id
+
+
 def test_make_filter_skips_activation_when_disabled(monkeypatch):
     from plone.observability.otel import provider
     from plone.observability.otel import wsgi
