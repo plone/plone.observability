@@ -1,5 +1,6 @@
 """Integration tests verifying ZCA registrations work together."""
 
+from plone.observability.interfaces import ILivenessCheck
 from plone.observability.interfaces import IMetricFormatter
 from plone.observability.interfaces import IReadinessCheck
 from plone.observability.metric import Metric
@@ -46,6 +47,10 @@ class TestZCARegistrations:
     def test_readiness_check_registered(self, zcml_loaded):
         checks = dict(getUtilitiesFor(IReadinessCheck))
         assert "zodb" in checks
+
+    def test_liveness_check_registered(self, zcml_loaded):
+        checks = dict(getUtilitiesFor(ILivenessCheck))
+        assert "requests" in checks
 
     def test_prometheus_formatter_produces_output(self, zcml_loaded):
         formatter = queryUtility(IMetricFormatter, name="prometheus")

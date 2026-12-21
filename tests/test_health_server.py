@@ -9,6 +9,7 @@ import pytest
 import socket
 import threading
 import time
+import urllib.error
 import urllib.request
 
 
@@ -106,6 +107,48 @@ class TestHealthServer:
         assert resp.status == 200
         data = json.loads(resp.read())
         assert data["status"] == "ok"
+
+    def test_live_fails_while_a_request_hangs(self, health_server, monkeypatch):
+        from plone.observability.health.checks import RequestProgressLivenessCheck
+        from plone.observability.interfaces import ILivenessCheck
+        from plone.observability.metrics.providers.request import (
+            ObservabilityMiddleware,
+        )
+        from zope.component import getGlobalSiteManager
+
+        server, port = health_server
+        monkeypatch.setenv("PLONE_OBSERVABILITY_LIVENESS_STUCK_AFTER", "0.2")
+        gate = threading.Event()
+
+        def hanging_app(environ, start_response):
+            gate.wait(10)
+            start_response("200 OK", [])
+            return [b"ok"]
+
+        gsm = getGlobalSiteManager()
+        check = RequestProgressLivenessCheck()
+        gsm.registerUtility(check, ILivenessCheck, name="requests")
+        request = threading.Thread(
+            target=ObservabilityMiddleware(hanging_app),
+            args=({}, lambda *args: None),
+        )
+        try:
+            request.start()
+            time.sleep(0.4)
+            with pytest.raises(urllib.error.HTTPError) as failed:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/live")
+            assert failed.value.code == 503
+            data = json.loads(failed.value.read())
+            assert data["checks"]["requests"]["ok"] is False
+
+            gate.set()
+            request.join(5)
+            resp = urllib.request.urlopen(f"http://127.0.0.1:{port}/live")
+            assert resp.status == 200
+        finally:
+            gate.set()
+            request.join(5)
+            gsm.unregisterUtility(check, ILivenessCheck, name="requests")
 
     def test_ready_returns_200_no_checks(self, health_server):
         server, port = health_server

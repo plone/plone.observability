@@ -23,8 +23,9 @@ Run on a dedicated port (default 8081) in a background daemon thread, separate f
 Zope WSGI server, so they stay answerable when all worker threads are busy. Started by the
 `egg:plone.observability#healthserver` WSGI filter, not on Zope process startup.
 
-- `/live`: liveness; must not touch ZODB or block. No check is registered by default, so
-  it returns `{"status": "ok", "checks": {}}`. Failure means restart.
+- `/live`: liveness; must not touch ZODB or block. The `requests` check fails when
+  requests are in progress and none has finished for PLONE_OBSERVABILITY_LIVENESS_STUCK_AFTER
+  seconds (600 by default, 0 turns it off). Failure means restart.
 - `/ready`: readiness; runs the readiness checks, by default ZODB connectivity through
   `db.open()`. Failure means drain traffic.
 - `/startup`: evaluates the readiness checks itself and latches on first success, because

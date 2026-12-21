@@ -1,8 +1,11 @@
 from persistent.mapping import PersistentMapping
+from plone.observability.health.checks import RequestProgressLivenessCheck
 from plone.observability.health.checks import ZODBReadinessCheck
+from plone.observability.interfaces import ILivenessCheck
 from plone.observability.interfaces import IReadinessCheck
 from zope.interface.verify import verifyObject
 
+import pytest
 import transaction
 import ZODB
 
@@ -110,3 +113,51 @@ class TestReadinessProbeOnSaturatedPool:
             assert all(c._cache.cache_non_ghost_count > 100 for c in db.pool.all)
         finally:
             db.close()
+
+
+class StalledProgress:
+    def __init__(self, stalled, in_progress):
+        self.result = (stalled, in_progress)
+
+    def stalled(self):
+        return self.result
+
+
+class TestRequestProgressLivenessCheck:
+    @pytest.fixture
+    def stalled(self, monkeypatch):
+        from plone.observability.health import checks
+
+        def set_stall(seconds, in_progress=2):
+            monkeypatch.setattr(
+                checks, "progress", StalledProgress(seconds, in_progress)
+            )
+
+        return set_stall
+
+    def test_implements_interface(self):
+        assert verifyObject(ILivenessCheck, RequestProgressLivenessCheck())
+
+    def test_ok_while_requests_finish(self, stalled):
+        stalled(5)
+        assert RequestProgressLivenessCheck()() == (True, "2 in progress")
+
+    def test_fails_after_ten_minutes_by_default(self, stalled, monkeypatch, caplog):
+        monkeypatch.delenv("PLONE_OBSERVABILITY_LIVENESS_STUCK_AFTER", raising=False)
+        stalled(599)
+        assert RequestProgressLivenessCheck()()[0] is True
+        stalled(600)
+        ok, message = RequestProgressLivenessCheck()()
+        assert ok is False
+        assert message == "no request finished for 600s, 2 in progress"
+        assert "not alive" in caplog.text
+
+    def test_threshold_from_environment(self, stalled, monkeypatch):
+        monkeypatch.setenv("PLONE_OBSERVABILITY_LIVENESS_STUCK_AFTER", "60")
+        stalled(61)
+        assert RequestProgressLivenessCheck()()[0] is False
+
+    def test_zero_disables(self, stalled, monkeypatch):
+        monkeypatch.setenv("PLONE_OBSERVABILITY_LIVENESS_STUCK_AFTER", "0")
+        stalled(86400)
+        assert RequestProgressLivenessCheck()() == (True, "disabled")

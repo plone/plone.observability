@@ -1,9 +1,11 @@
 from conftest import PLONE_OBSERVABILITY_FUNCTIONAL_TESTING
 from plone.observability.interfaces import IMetricProvider
 from plone.observability.metrics.providers.request import RequestMetricProvider
+from plone.observability.metrics.providers.request import RequestProgress
 from plone.observability.metrics.providers.request import RequestTracker
 from zope.interface.verify import verifyObject
 
+import pytest
 import threading
 import unittest
 
@@ -219,3 +221,88 @@ class TestRequestMetricProvider:
         assert anon_max(list(provider.collect())) == 0.42
         # second scrape with no new requests -> window is empty again
         assert anon_max(list(provider.collect())) == 0.0
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+class TestRequestProgress:
+    def test_no_stall_without_request(self):
+        progress = RequestProgress(clock=FakeClock())
+        assert progress.stalled() == (0.0, 0)
+
+    def test_request_in_progress_stalls_from_its_start(self):
+        clock = FakeClock()
+        progress = RequestProgress(clock=clock)
+        progress.start()
+        clock.now += 30
+        assert progress.stalled() == (30.0, 1)
+
+    def test_finished_request_is_progress(self):
+        clock = FakeClock()
+        progress = RequestProgress(clock=clock)
+        slow = progress.start()
+        clock.now += 300
+        progress.finish(progress.start())  # another thread finishes a request
+        clock.now += 10
+        assert progress.stalled() == (10.0, 1)
+        progress.finish(slow)
+        assert progress.stalled() == (0.0, 0)
+
+    def test_quiet_spell_is_no_stall(self):
+        clock = FakeClock()
+        progress = RequestProgress(clock=clock)
+        progress.finish(progress.start())
+        clock.now += 3600  # nothing to serve for an hour
+        progress.start()
+        clock.now += 5
+        assert progress.stalled() == (5.0, 1)
+
+    def test_stall_counts_from_the_oldest_request(self):
+        clock = FakeClock()
+        progress = RequestProgress(clock=clock)
+        progress.start()
+        clock.now += 100
+        progress.start()
+        clock.now += 20
+        assert progress.stalled() == (120.0, 2)
+
+
+class TestMiddlewareProgress:
+    def _middleware(self, app):
+        from plone.observability.metrics.providers.request import (
+            ObservabilityMiddleware,
+        )
+
+        return ObservabilityMiddleware(app)
+
+    def test_request_is_in_progress_while_the_app_runs(self):
+        from plone.observability.metrics.providers.request import progress
+
+        seen = []
+
+        def app(environ, start_response):
+            seen.append(progress.stalled()[1])
+            start_response("200 OK", [])
+            return [b"ok"]
+
+        before = progress.stalled()[1]
+        self._middleware(app)({}, lambda *args: None)
+        assert seen == [before + 1]
+        assert progress.stalled()[1] == before
+
+    def test_request_that_raises_is_finished(self):
+        from plone.observability.metrics.providers.request import progress
+
+        def app(environ, start_response):
+            raise RuntimeError("boom")
+
+        before = progress.stalled()[1]
+        with pytest.raises(RuntimeError):
+            self._middleware(app)({}, lambda *args: None)
+        assert progress.stalled()[1] == before
