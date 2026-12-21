@@ -24,6 +24,9 @@ The publish span follows the ZPublisher events.
 The transformchain spans follow the events of `plone.transformchain`.
 The commit span comes from a transaction synchronizer.
 The `gc.pause` span comes from a `gc.callbacks` hook, the one the garbage collector calls at the start and end of each collection.
+The hook only notes a long collection, and the WSGI filter makes its span at the end of the request.
+A collection can start while its thread holds a lock that making a span takes again.
+Inside the collector, the thread would wait for itself forever.
 Event-driven spans ride on interfaces Zope already publishes.
 They keep working across Plone versions.
 
