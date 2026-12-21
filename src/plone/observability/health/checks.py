@@ -1,7 +1,10 @@
+from plone.observability.interfaces import ILivenessCheck
 from plone.observability.interfaces import IReadinessCheck
+from plone.observability.metrics.providers.request import progress
 from zope.interface import implementer
 
 import logging
+import os
 
 
 logger = logging.getLogger(__name__)
@@ -39,3 +42,39 @@ class ZODBReadinessCheck:
         except Exception as e:
             logger.warning("ZODB readiness check failed: %s", e)
             return False, f"ZODB connection failed: {e}"
+
+
+def liveness_stuck_after():
+    return float(os.environ.get("PLONE_OBSERVABILITY_LIVENESS_STUCK_AFTER", "600"))
+
+
+@implementer(ILivenessCheck)
+class RequestProgressLivenessCheck:
+    """Fails when requests are in progress and none has finished for a while.
+
+    The health server answers from its own thread, so it keeps answering when
+    every request thread waits forever, on a deadlock for instance. A busy
+    process still finishes requests, even slowly; a stuck one finishes none.
+
+    The requests are those of the ``observability`` WSGI filter. Without the
+    filter, no request is ever in progress and the check always passes.
+    """
+
+    name = "requests"
+
+    def __call__(self):
+        stuck_after = liveness_stuck_after()
+        if stuck_after <= 0:
+            return True, "disabled"
+        stalled, in_progress = progress.stalled()
+        if stalled >= stuck_after:
+            logger.warning(
+                "No request finished for %.0fs, %d in progress: not alive",
+                stalled,
+                in_progress,
+            )
+            return (
+                False,
+                f"no request finished for {stalled:.0f}s, {in_progress} in progress",
+            )
+        return True, f"{in_progress} in progress"

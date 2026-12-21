@@ -129,11 +129,12 @@ Ask it whether the process is alive:
 
 ```console
 $ curl http://localhost:8081/live
-{"status": "ok", "checks": {}}
+{"status": "ok", "checks": {"requests": {"ok": true, "message": "0 in progress"}}}
 ```
 
 A `200` response with `"status": "ok"` means the process is alive.
-Notice that `checks` is empty.
+The `requests` check counts the requests in progress.
+It fails only when requests are in progress and none finishes for ten minutes.
 Liveness does not touch the database.
 
 (getting-started-step-4-watch-the-readiness-probe)=

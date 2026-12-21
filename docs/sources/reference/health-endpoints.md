@@ -16,6 +16,7 @@ See {doc}`/how-to/install` for wiring the filter.
 :   Liveness check.
     Answers whether the process is alive.
     Must not depend on the database or any external service.
+    The `requests` check fails when requests are in progress and none has finished for `PLONE_OBSERVABILITY_LIVENESS_STUCK_AFTER` seconds.
 
 `/ready`
 :   Readiness check.

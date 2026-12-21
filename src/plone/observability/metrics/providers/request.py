@@ -98,6 +98,53 @@ class RequestTracker:
 tracker = RequestTracker()
 
 
+class RequestProgress:
+    """The requests in progress and when the last one finished, for liveness.
+
+    The lock guards two dictionary updates per request and is never held while
+    the application runs. A request thread that hangs does not hold it, so the
+    liveness check on the health server thread always gets it.
+    """
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self._lock = threading.Lock()
+        self._in_progress = {}  # token -> start time
+        self._last_finished = None
+
+    def start(self):
+        """Note a request start; return the token to pass to ``finish``."""
+        token = object()
+        with self._lock:
+            self._in_progress[token] = self.clock()
+        return token
+
+    def finish(self, token):
+        with self._lock:
+            del self._in_progress[token]
+            self._last_finished = self.clock()
+
+    def stalled(self):
+        """Return ``(seconds without progress, requests in progress)``.
+
+        Progress is a request that finishes. Without a request in progress
+        there is nothing to wait for, so no stall. The stall counts from the
+        last finished request, or from the start of the oldest request in
+        progress when that is later: the first request after a quiet spell
+        has not stalled for the length of the spell.
+        """
+        with self._lock:
+            if not self._in_progress:
+                return 0.0, 0
+            since = min(self._in_progress.values())
+            if self._last_finished is not None and self._last_finished > since:
+                since = self._last_finished
+            return self.clock() - since, len(self._in_progress)
+
+
+progress = RequestProgress()
+
+
 # RSS growth per request, in bytes. Growth only: a negative observation would
 # make the histogram's _sum decrease, which a counter must not do.
 RSS_GROWTH_BUCKETS = (
@@ -175,10 +222,12 @@ class ObservabilityMiddleware:
                 pass
             return start_response(status, headers, exc_info)
 
+        token = progress.start()
         try:
             result = self.app(environ, tracking_start_response)
             return result
         finally:
+            progress.finish(token)
             duration = time.time() - start
             # Zope's publish_module sets REMOTE_USER on this environ when it
             # validated a user other than Anonymous User. The request object

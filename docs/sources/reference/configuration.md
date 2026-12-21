@@ -29,6 +29,12 @@ Every how-to guide links here rather than repeating these values.
     After that they get `503` with a `message`, and a warning is logged once.
     Default: `10`.
 
+`PLONE_OBSERVABILITY_LIVENESS_STUCK_AFTER`
+:   Seconds without a finished request, while requests are in progress, after which `/live` fails.
+    The requests are those of the `observability` WSGI filter.
+    Set to `0` to turn the check off.
+    Default: `600`.
+
 (configuration-metrics)=
 
 ## Metrics

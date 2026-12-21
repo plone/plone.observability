@@ -71,6 +71,26 @@ It would restart a process that was merely under load, throwing away in-flight w
 A dedicated thread on a dedicated port stays answerable through saturation.
 The liveness signal then reports what is actually true: the process is alive, just busy.
 
+(health-probes-why-liveness-watches-requests-finish)=
+
+## Why liveness watches requests finish
+
+A separate thread keeps `/live` answering when Zope is busy.
+It also keeps it answering when Zope is stuck.
+A request thread can wait forever, for example on a deadlock.
+The process still runs, and a check that only proves it runs never fails.
+The pod then stays out of rotation, and nothing restarts it.
+
+The `requests` check tells the two apart.
+A busy process still finishes requests, even slowly.
+A stuck one finishes none.
+The check fails when requests are in progress and none has finished for ten minutes.
+It reads what the `observability` WSGI filter notes at the start and end of each request.
+It never waits for a request thread.
+
+A single request that runs longer than the limit, on a process that gets no other request meanwhile, also fails the check.
+Raise `PLONE_OBSERVABILITY_LIVENESS_STUCK_AFTER` above your longest request, or set it to `0` to turn the check off.
+
 (health-probes-why-readiness-runs-one-check-at-a-time)=
 
 ## Why readiness runs one check at a time

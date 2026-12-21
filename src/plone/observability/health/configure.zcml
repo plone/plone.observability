@@ -6,4 +6,10 @@
       name="zodb"
       />
 
+  <utility
+      factory=".checks.RequestProgressLivenessCheck"
+      provides="plone.observability.interfaces.ILivenessCheck"
+      name="requests"
+      />
+
 </configure>
